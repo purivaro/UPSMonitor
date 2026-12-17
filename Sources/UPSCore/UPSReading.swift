@@ -26,7 +26,7 @@ public struct UPSReading: Equatable, Sendable {
         return batteryVoltage >= estimateHighVoltage
     }
 
-    /// แปลง stdout ของ `nutdrv_qx -d 1` · คืน nil เมื่อไม่มี `ups.status` เพราะถือว่ายังไม่รู้สถานะ
+    /// แปลง stdout ของ `nutdrv_qx -d 1` หรือ `upsc` · คืน nil เมื่อไม่มี `ups.status` เพราะถือว่ายังไม่รู้สถานะ
     public init?(driverOutput: String, readAt: Date = Date()) {
         let values = Self.parse(driverOutput)
         guard let status = values["ups.status"].flatMap(UPSStatus.init(rawValue:)) else { return nil }
@@ -107,7 +107,7 @@ public struct UPSStatus: Equatable, Sendable {
         "OVER": "โหลดเกินพิกัด",
         "TRIM": "กำลังลดแรงดันไฟเข้า",
         "BOOST": "กำลังเพิ่มแรงดันไฟเข้า",
-        "FSD": "UPS กำลังจะปิด",
+        "FSD": "ระบบเฝ้าสั่งปิดเครื่องแล้ว",
         "ALARM": "มีสัญญาณเตือน",
     ]
 }

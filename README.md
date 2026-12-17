@@ -23,8 +23,25 @@ For another UPS that `nutdrv_qx` supports, change `vendorid` and `productid` in
 **Read the numbers with care:** battery charge is the driver's estimate from a guessed voltage range,
 not measured capacity, so it is marked "≈". Runtime shows as "no data" when the UPS does not report it.
 
-**What it does not do:** it sends no test or shutdown commands, creates no services or NUT config,
-and will not warn you or shut down your Mac in a power cut.
+**What the app does not do:** it sends no test or shutdown commands, creates no services or NUT config,
+and will not warn you or shut down your Mac in a power cut. The optional guard below does that.
+
+### Optional: shut the Mac down in a long power cut
+
+`guard/` sets up NUT to watch the UPS all the time and shut down **the Mac** (never the UPS) after 180 seconds
+on battery, or at once if the UPS reports low battery. If mains power returns first, the shutdown is cancelled.
+
+```sh
+./guard/test.sh           # rehearsal with a simulated UPS, nothing is shut down
+./guard/install.sh 180    # seconds on battery; asks for your Mac password
+./guard/status.sh
+./guard/uninstall.sh
+```
+
+It adds three LaunchAgents, NUT config in Homebrew's `etc/nut`, and one sudo rule that allows only
+`/sbin/shutdown -h now` without a password. It runs while you are logged in. The shutdown does not wait for
+unsaved work, and if mains returns after the Mac is off you may need to press the power button.
+While the guard runs, the app reads through it, because only one program can use the UPS over USB.
 
 Tests: `swift test` uses simulated data. `UPS_LIVE_TEST=1 swift test` also reads the real UPS.
 
@@ -57,13 +74,33 @@ open build/UPSMonitor.app
 
 ### ขอบเขต
 
-แอปรันคำสั่งเดียว อาร์กิวเมนต์ตายตัวใน `Sources/UPSCore/UPSReader.swift`:
+แอปรันแค่สองคำสั่ง อาร์กิวเมนต์ตายตัวใน `Sources/UPSCore/UPSReader.swift`
+ถามระบบเฝ้าก่อน ถ้าไม่มีระบบเฝ้าจึงอ่าน UPS ตรง:
 
 ```sh
+upsc ups@127.0.0.1
 NUT_STATEPATH=/tmp nutdrv_qx -s ups -x port=auto -x vendorid=0001 -x productid=0000 -d 1
 ```
 
-ไม่มีคำสั่ง test/shutdown ไม่สร้าง service หรือไฟล์ config และไม่เตือนหรือปิด Mac ให้เมื่อไฟดับ
+ตัวแอปไม่มีคำสั่ง test/shutdown ไม่สร้าง service หรือไฟล์ config และไม่เตือนหรือปิด Mac ให้เมื่อไฟดับ
+ถ้าต้องการ ให้ติดตั้งระบบเฝ้าด้านล่างเพิ่ม
+
+### ปิด Mac เองเมื่อไฟดับนาน (ไม่บังคับ)
+
+```sh
+./guard/test.sh           # ซ้อมกับ UPS จำลอง ไม่ปิดเครื่องจริง
+./guard/install.sh 180    # ไฟดับครบกี่วินาทีจึงปิด · ต้องใส่รหัสผ่าน Mac
+./guard/status.sh         # ดูว่าพร้อมทำงานไหม
+./guard/uninstall.sh      # ถอนออกทั้งหมด
+```
+
+- ไฟดับ: แจ้งเตือน · เหลือ 1 นาที: ขึ้นกล่องเตือนให้บันทึกงาน · ครบเวลา: ปิด Mac
+- ไฟกลับมาก่อนครบเวลา: ยกเลิกเอง · แบตเตอรี่ต่ำ: ปิดทันที
+- สาย USB หลุดตอนไฟปกติ: เตือนอย่างเดียว · หลุดระหว่างไฟดับ: ยังปิดเครื่อง เพราะไม่รู้ว่าไฟกลับมาหรือยัง
+- ปิดเฉพาะ Mac ไม่สั่ง UPS ตัดไฟ ถ้าไฟกลับมาหลัง Mac ปิดแล้ว อาจต้องกดเปิดเอง
+- ทำงานหลังล็อกอินเท่านั้น และไม่รอให้บันทึกงานที่ค้างอยู่
+- สิ่งที่ติดตั้ง: LaunchAgent 3 ตัว, config ใน `etc/nut` ของ Homebrew และสิทธิ์ sudo เฉพาะ `/sbin/shutdown -h now`
+- บันทึกเหตุการณ์: `~/Library/Logs/UPSMonitor/events.log`
 
 ### ทดสอบ
 

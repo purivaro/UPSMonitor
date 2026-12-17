@@ -47,7 +47,10 @@ public enum UPSReadError: Error, Equatable, Sendable {
     }
 }
 
-/// อ่าน UPS ครั้งเดียวต่อการเรียกหนึ่งครั้ง ด้วยโหมด dump (`-d 1`) ของ nutdrv_qx
+/// อ่าน UPS ครั้งเดียวต่อการเรียกหนึ่งครั้ง
+///
+/// ถ้ามีระบบเฝ้า (upsd) ทำงานอยู่ จะถามผ่าน `upsc` เพราะ UPS ให้ใช้ USB ได้ทีละโปรแกรม
+/// ถ้าไม่มี จะอ่านตรงด้วยโหมด dump (`-d 1`) ของ nutdrv_qx
 ///
 /// อ่านอย่างเดียว: อาร์กิวเมนต์ตายตัวในไฟล์นี้ ไม่ผ่าน shell ไม่รับค่าจากผู้ใช้
 /// และไม่มีทางเรียก `-k` (สั่งปิด UPS), `-c`, `upscmd` หรือ `upsrw`
@@ -68,6 +71,15 @@ public final class UPSReader: @unchecked Sendable {
         "/usr/local/bin/nutdrv_qx",
     ]
 
+    static let monitorPaths = [
+        "/opt/homebrew/opt/nut/bin/upsc",
+        "/opt/homebrew/bin/upsc",
+        "/usr/local/opt/nut/bin/upsc",
+        "/usr/local/bin/upsc",
+    ]
+
+    private let monitorPaths: [String]
+    private let monitorAddress: String
     private let driverPaths: [String]
     private let arguments: [String]
     private let timeout: TimeInterval
@@ -75,11 +87,19 @@ public final class UPSReader: @unchecked Sendable {
     private var running: Process?
 
     public convenience init() {
-        self.init(driverPaths: Self.driverPaths)
+        self.init(driverPaths: Self.driverPaths, monitorPaths: Self.monitorPaths)
     }
 
     /// อ่านจริงใช้ราว 7 วินาที จึงให้เวลา 20 วินาที
-    init(driverPaths: [String], arguments: [String] = UPSReader.arguments, timeout: TimeInterval = 20) {
+    init(
+        driverPaths: [String],
+        arguments: [String] = UPSReader.arguments,
+        monitorPaths: [String] = [],
+        monitorAddress: String = "ups@127.0.0.1",
+        timeout: TimeInterval = 20
+    ) {
+        self.monitorPaths = monitorPaths
+        self.monitorAddress = monitorAddress
         self.driverPaths = driverPaths
         self.arguments = arguments
         self.timeout = timeout
@@ -99,10 +119,52 @@ public final class UPSReader: @unchecked Sendable {
     }
 
     private func readBlocking() throws -> UPSReading {
-        guard let path = driverPaths.first(where: FileManager.default.isExecutableFile(atPath:)) else {
-            throw UPSReadError.driverNotFound
-        }
+        if let reading = try readFromMonitor() { return reading }
 
+        guard let path = Self.firstExecutable(driverPaths) else { throw UPSReadError.driverNotFound }
+        let result = try run(path, arguments)
+        guard result.succeeded else {
+            if result.detail.localizedCaseInsensitiveContains("No supported devices found") {
+                throw UPSReadError.deviceNotFound(detail: result.detail)
+            }
+            throw UPSReadError.driverFailed(exitCode: result.exitCode, detail: result.detail)
+        }
+        return try Self.reading(from: result)
+    }
+
+    /// คืน nil เมื่อไม่มีระบบเฝ้าที่ดูแล UPS นี้อยู่ ซึ่งแปลว่าอ่านตรงได้
+    private func readFromMonitor() throws -> UPSReading? {
+        guard let path = Self.firstExecutable(monitorPaths) else { return nil }
+        let result = try run(path, [monitorAddress])
+        if result.succeeded { return try Self.reading(from: result) }
+
+        func failed(with text: String) -> Bool { result.detail.localizedCaseInsensitiveContains(text) }
+        if failed(with: "Connection failure") || failed(with: "Unknown UPS") { return nil }
+        if failed(with: "Driver not connected") || failed(with: "Data stale") {
+            throw UPSReadError.deviceNotFound(detail: result.detail)
+        }
+        throw UPSReadError.driverFailed(exitCode: result.exitCode, detail: result.detail)
+    }
+
+    private static func firstExecutable(_ paths: [String]) -> String? {
+        paths.first(where: FileManager.default.isExecutableFile(atPath:))
+    }
+
+    private static func reading(from result: RunResult) throws -> UPSReading {
+        guard let reading = UPSReading(driverOutput: result.output) else {
+            throw UPSReadError.unreadableOutput(detail: result.detail)
+        }
+        return reading
+    }
+
+    private struct RunResult {
+        let output: String
+        let detail: String
+        let exitCode: Int32
+        let succeeded: Bool
+    }
+
+    private func run(_ path: String, _ arguments: [String]) throws -> RunResult {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
@@ -140,20 +202,12 @@ public final class UPSReader: @unchecked Sendable {
         watchdog.cancel()
 
         if timedOut.isSet { throw UPSReadError.timedOut(seconds: Int(timeout)) }
-
-        let output = String(decoding: outputData, as: UTF8.self)
-        let detail = String(decoding: errorData.value, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard process.terminationReason == .exit, process.terminationStatus == 0 else {
-            if detail.localizedCaseInsensitiveContains("No supported devices found") {
-                throw UPSReadError.deviceNotFound(detail: detail)
-            }
-            throw UPSReadError.driverFailed(exitCode: process.terminationStatus, detail: detail)
-        }
-        guard let reading = UPSReading(driverOutput: output) else {
-            throw UPSReadError.unreadableOutput(detail: detail)
-        }
-        return reading
+        return RunResult(
+            output: String(decoding: outputData, as: UTF8.self),
+            detail: String(decoding: errorData.value, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines),
+            exitCode: process.terminationStatus,
+            succeeded: process.terminationReason == .exit && process.terminationStatus == 0
+        )
     }
 }
 
