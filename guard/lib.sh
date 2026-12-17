@@ -15,13 +15,13 @@ NUT="$BREW/opt/nut"
 
 die() { echo "หยุด: $*" >&2; exit 1; }
 
-# render <โฟลเดอร์ปลายทาง> <state> <port> <คำสั่งปิดเครื่อง> <วินาทีที่เตือน> <วินาทีที่ปิด> <ไฟล์ log>
+# render <โฟลเดอร์ปลายทาง> <state> <port> <คำสั่งปิดเครื่อง> <วินาทีที่เตือน> <วินาทีที่ปิด> <ไฟล์ log> <วินาทีที่ขาดการติดต่อ>
 render() {
   password="$(openssl rand -hex 16)"
   for file in $CONF_FILES; do
     ( umask 077
       sed -e "s|@PASSWORD@|$password|g" -e "s|@CONF@|$1|g" -e "s|@STATE@|$2|g" -e "s|@PORT@|$3|g" \
-          -e "s|@SHUTDOWN@|$4|g" -e "s|@WARN@|$5|g" -e "s|@WAIT@|$6|g" -e "s|@LOG@|$7|g" -e "s|@NUT@|$NUT|g" \
+          -e "s|@SHUTDOWN@|$4|g" -e "s|@WARN@|$5|g" -e "s|@WAIT@|$6|g" -e "s|@LOG@|$7|g" -e "s|@LOST@|$8|g" -e "s|@NUT@|$NUT|g" \
           "$GUARD/conf/$file" > "$1/$file" )
   done
   chmod 700 "$1/ups-event.sh"

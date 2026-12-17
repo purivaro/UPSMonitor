@@ -8,7 +8,7 @@ pgrep -qx upsmon && die "ระบบเฝ้าจริงทำงานอ�
 dir="$(mktemp -d /tmp/upsguard.XXXXXX)"
 log="$dir/events.log"; failed=0; pids=""
 export NUT_CONFPATH="$dir" NUT_STATEPATH="$dir" UPS_GUARD_QUIET=1
-render "$dir" "$dir" 34931 "echo SHUTDOWN >> $log" 4 8 "$log"
+render "$dir" "$dir" 34931 "echo SHUTDOWN >> $log" 4 8 "$log" 12
 printf '[ups]\n  driver = dummy-ups\n  port = %s/ups.dev\n  mode = dummy-once\n  pollinterval = 1\n' "$dir" > "$dir/ups.conf"
 
 status() { printf 'ups.status: %s\n' "$1" > "$dir/ups.dev"; }
@@ -47,7 +47,12 @@ stop
 start OL; status "OB LB"; sleep 12
 expect yes SHUTDOWN "แบตเตอรี่ต่ำ: สั่งปิดเครื่อง"
 stop
-start OL; kill "$driver"; sleep 26
+start OL; kill "$driver"; sleep 8
+expect no ' commbad' "ขาดการติดต่อสั้น ๆ: ยังไม่เตือน"
+"$NUT/bin/dummy-ups" -a ups -F >>"$dir/driver.log" 2>&1 & driver=$!; pids="$pids $driver"
+sleep 18
+expect no ' comm' "ติดต่อกลับได้ก่อนครบเวลา: ไม่เตือนเลย"
+kill "$driver"; sleep 34
 expect yes ' commbad' "สาย USB หลุดตอนไฟปกติ: เตือน"
 expect no SHUTDOWN "สาย USB หลุดตอนไฟปกติ: ไม่ปิดเครื่อง"
 stop

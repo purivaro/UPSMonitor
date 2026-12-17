@@ -28,7 +28,7 @@ sudo -k -n -l $SHUTDOWN >/dev/null || die "สิทธิ์ปิดเคร�
 
 echo "2/4 เขียน config ที่ $conf"
 mkdir -p "$LOGS" "$AGENTS" "$state"
-render "$conf" "$state" 3493 "/usr/bin/sudo -n $SHUTDOWN" "$((wait - 60))" "$wait" "$LOGS/events.log"
+render "$conf" "$state" 3493 "/usr/bin/sudo -n $SHUTDOWN" "$((wait - 60))" "$wait" "$LOGS/events.log" 30
 
 echo "3/4 ตั้งให้เริ่มเองเมื่อล็อกอิน"
 for part in $PARTS; do
