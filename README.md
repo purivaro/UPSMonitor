@@ -28,6 +28,8 @@ and will not warn you or shut down your Mac in a power cut.
 
 Tests: `swift test` uses simulated data. `UPS_LIVE_TEST=1 swift test` also reads the real UPS.
 
+License: [MIT](LICENSE)
+
 ---
 
 ## ภาษาไทย
@@ -69,3 +71,7 @@ NUT_STATEPATH=/tmp nutdrv_qx -s ups -x port=auto -x vendorid=0001 -x productid=0
 swift test                    # ข้อมูลจำลอง ไม่แตะ UPS
 UPS_LIVE_TEST=1 swift test    # เพิ่มการอ่าน UPS จริง (ราว 20 วินาที)
 ```
+
+### สัญญาอนุญาต
+
+[MIT](LICENSE) — นำไปใช้ แก้ไข และแจกจ่ายต่อได้ โดยคงข้อความลิขสิทธิ์ไว้
