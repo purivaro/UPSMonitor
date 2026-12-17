@@ -14,8 +14,8 @@ final class ReaderTests: XCTestCase {
         try FileManager.default.removeItem(at: directory)
     }
 
-    private func fakeDriver(_ body: String) throws -> String {
-        let url = directory.appending(path: "nutdrv_qx")
+    private func fakeDriver(_ body: String, name: String = "nutdrv_qx") throws -> String {
+        let url = directory.appending(path: name)
         try "#!/bin/sh\n\(body)\n".write(to: url, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
         return url.path
@@ -36,6 +36,7 @@ final class ReaderTests: XCTestCase {
             "-s", "ups", "-x", "port=auto", "-x", "vendorid=0001", "-x", "productid=0000", "-d", "1",
         ])
         XCTAssertTrue(UPSReader.driverPaths.allSatisfy { $0.hasSuffix("/nutdrv_qx") })
+        XCTAssertTrue(UPSReader.monitorPaths.allSatisfy { $0.hasSuffix("/upsc") })
     }
 
     func testPassesArgumentsAndStatePath() async throws {
@@ -85,6 +86,33 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(reading.status.codes, ["OL"])
     }
 
+    // MARK: - อ่านผ่านระบบเฝ้า
+
+    func testUsesMonitorAndLeavesUSBAlone() async throws {
+        let touched = directory.appending(path: "driver-was-run")
+        let driver = try fakeDriver("touch '\(touched.path)'; echo 'ups.status: OL'")
+        let upsc = try fakeDriver(#"[ "$*" = "ups@127.0.0.1" ] && echo 'ups.status: OB'"#, name: "upsc")
+        let reading = try await UPSReader(driverPaths: [driver], monitorPaths: [upsc]).read()
+        XCTAssertEqual(reading.status.codes, ["OB"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: touched.path))
+    }
+
+    func testReadsDirectlyWhenNoMonitorIsRunning() async throws {
+        let driver = try fakeDriver("echo 'ups.status: OL'")
+        let upsc = try fakeDriver("echo 'Error: Connection failure: Connection refused' >&2; exit 1", name: "upsc")
+        let reading = try await UPSReader(driverPaths: [driver], monitorPaths: [upsc]).read()
+        XCTAssertEqual(reading.status.codes, ["OL"])
+    }
+
+    func testMonitorThatLostTheDeviceIsAnError() async throws {
+        let driver = try fakeDriver("echo 'ups.status: OL'")
+        for message in ["Error: Driver not connected", "Error: Data stale"] {
+            let upsc = try fakeDriver("echo '\(message)' >&2; exit 1", name: "upsc")
+            let error = await readError(UPSReader(driverPaths: [driver], monitorPaths: [upsc]))
+            XCTAssertEqual(error, .deviceNotFound(detail: message))
+        }
+    }
+
     // MARK: - กับ nutdrv_qx ตัวจริง (รันเมื่อตั้ง UPS_LIVE_TEST=1 เท่านั้น)
 
     private func requireLive() throws {
@@ -94,6 +122,14 @@ final class ReaderTests: XCTestCase {
     func testLiveRead() async throws {
         try requireLive()
         let reading = try await UPSReader().read()
+        XCTAssertNotNil(reading.batteryVoltage)
+    }
+
+    /// ระบุที่อยู่ของ upsd จริงใน UPS_LIVE_MONITOR เช่น ups@127.0.0.1
+    func testLiveMonitorRead() async throws {
+        guard let address = ProcessInfo.processInfo.environment["UPS_LIVE_MONITOR"] else { throw XCTSkip("ไม่ได้ตั้ง UPS_LIVE_MONITOR") }
+        let reader = UPSReader(driverPaths: [], monitorPaths: UPSReader.monitorPaths, monitorAddress: address)
+        let reading = try await reader.read()
         XCTAssertNotNil(reading.batteryVoltage)
     }
 

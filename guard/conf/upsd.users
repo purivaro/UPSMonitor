@@ -1,0 +1,5 @@
+# upsmonitor-guard
+# ไม่มี actions / instcmds จึงสั่งงานหรือเปลี่ยนค่า UPS ผ่านบัญชีนี้ไม่ได้
+[monitor]
+  password = @PASSWORD@
+  upsmon primary
